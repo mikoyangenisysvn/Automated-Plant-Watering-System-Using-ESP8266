@@ -1,0 +1,229 @@
+#define led D5
+ #define bom D8
+ #define fan D7
+ #define phunsuong D6
+ #define auto_led D3
+ #define cambiendat D2
+ #define cambienas D1
+ #define chananalog A0
+
+ /*
+11 auto-mode V0
+12 bom v1
+13 phunsuong v2
+14 fan v3
+15
+16 do am dat v5
+17 nhiet do v6
+18 do am dht11 v7
+19
+20 ps_trigger v8
+21 bom_trigger v9
+22 */
+
+ #define BLYNK_TEMPLATE_ID "TMPL6jNy_ij0F"
+ #define BLYNK_TEMPLATE_NAME "NCKH"
+ #define BLYNK_AUTH_TOKEN "3SPqXqEMIe6FG4Da1zCVIe8RsNT6pJXT"
+ char ssid[] = "Mobifone Cau Xeo";
+ char pass[] = "22081595";
+
+
+
+ #include <ESP8266WiFi.h>
+ #include <BlynkSimpleEsp8266.h>
+ BlynkTimer timer;
+
+ #include <DHT.h>
+ #define DHTPIN D4 //Đọc dữ liệu từ DHT11 ở chân 4 trên mạch Arduino
+ #define DHTTYPE DHT11 // Khai báo kiểu cảm biến là DHT11
+ DHT dht(DHTPIN, DHTTYPE);
+
+ bool Automode =0;
+ bool bom_s =0;
+ bool ps_s =0;
+ bool fan_s =0;
+ uint8_t temp=0;
+ uint8_t hum=0;
+ uint16_t min_anhsang ;
+ uint16_t max_anhsang ;
+
+ int ps_trigger_val = 0;
+ int bom_trigger_val = 0;
+ int fan_trigger_val =0;
+
+ void dk_phunsuong(bool state){
+ if (state == 1){
+ digitalWrite(phunsuong,HIGH);
+ delay(400);
+ digitalWrite(phunsuong,LOW);
+ }
+ else{
+ digitalWrite(phunsuong,HIGH);
+ delay(400);
+ digitalWrite(phunsuong,LOW);
+ delay(400);
+ digitalWrite(phunsuong,HIGH);
+ delay(400);
+ digitalWrite(phunsuong,LOW);
+ }
+ }
+
+ void dk_bom(bool state){
+ if (state == 1){
+ for(uint8_t i= 0;i<255;i++){
+ analogWrite(bom,i);
+ delay(2);
+ }
+ }
+ else {
+ for(uint8_t i= 255;i>0;i--){
+ analogWrite(bom,i);
+ delay(2);
+ digitalWrite(bom,LOW);
+ }
+ }
+
+ }
+
+ void dk_anhsang(){
+ uint16_t readd = analogRead(chananalog);
+ if(readd < min_anhsang) min_anhsang = readd;
+ if(readd > max_anhsang) max_anhsang = readd;
+ uint8_t val=map(readd,min_anhsang,max_anhsang,0,255);
+ if(val>10) analogWrite(led, val);
+ else analogWrite(led, 0);
+ }
+
+ uint8_t doc_do_am_dat(){ // đọc giá trị cảm biến đất (chân D2)
+ uint8_t val = 0;
+ digitalWrite(cambiendat,HIGH);
+ val = map(analogRead(chananalog),0,1024,0,255);
+ digitalWrite(cambiendat,LOW);
+ Blynk.virtualWrite(V5, val); //tra gia tri ve do am dat
+ return val;
+ }
+
+ void dht11(){
+ float h = dht.readHumidity(); //Đọc độ ẩm
+ float t = dht.readTemperature(); //Đọc nhiệt độ
+ temp = t;
+ hum = h;
+ Blynk.virtualWrite(V6, t);
+ Blynk.virtualWrite(V7, h);
+ }
+
+ void auto_mode(){
+ if(doc_do_am_dat() < bom_trigger_val && bom_s ==0){
+ dk_bom(1);
+ bom_s =1;
+ Blynk.virtualWrite(V1, 1);
+ }
+ if(doc_do_am_dat() >= bom_trigger_val && bom_s ==1){
+ dk_bom(0);
+ bom_s =0;
+ Blynk.virtualWrite(V1, 0);
+ }
+
+ if(hum < ps_trigger_val && ps_s ==0){
+ dk_phunsuong(1);
+ ps_s =1;
+ Blynk.virtualWrite(V2, 1);
+ }
+ if(hum >= ps_trigger_val && ps_s ==1){
+ dk_phunsuong(0);
+ ps_s =0;
+ Blynk.virtualWrite(V2, 0);
+ }
+
+ if(temp > fan_trigger_val && fan_s ==0){
+ digitalWrite(fan,HIGH); // bat quat
+ fan_s =1;
+ Blynk.virtualWrite(V3, 1);
+ }
+ if(temp <= fan_trigger_val && fan_s ==1){
+ digitalWrite(fan,LOW); // tat quat
+ fan_s =0;
+ Blynk.virtualWrite(V3, 0);
+ }
+ Serial.print(temp); Serial.print(" ");
+ // Serial.print(fan_s); Serial.print(" ");
+ Serial.println(fan_trigger_val);
+ }
+
+ void myTimer()
+ {
+ //doc_do_am_dat();
+ dht11();
+ dk_anhsang();
+ if(Automode == 1) auto_mode();
+ }
+
+ BLYNK_WRITE(V0){ // che do tu dong
+ bool pinValue = param.asInt(); // assigning incoming value from pin V1 to a variable
+ if(pinValue == 1)
+ {
+ digitalWrite(auto_led,LOW); // do mac led nguoc nen phai viet nhu nay
+ Automode = true;
+ }
+ else
+ {
+ digitalWrite(auto_led,HIGH);
+ Automode = false;
+ }
+ }
+
+ BLYNK_WRITE(V1){ // bom
+ bool pinValue1 = param.asInt(); // assigning incoming value from pin V1 to a variable
+ if(pinValue1 == 1) dk_bom(1);
+ else dk_bom(0);
+ }
+
+ BLYNK_WRITE(V2){ // phunsuong
+ bool pinValue2 = param.asInt(); // assigning incoming value from pin V1 to a variable
+ if(pinValue2 == 1) dk_phunsuong(1);
+ else dk_phunsuong(0);
+ }
+
+ BLYNK_WRITE(V3){ // only_fan
+ bool pinValue2 = param.asInt(); // assigning incoming value from pin V1 to a variable
+ if(pinValue2 == 1) digitalWrite(fan,HIGH);
+ else digitalWrite(fan,LOW);
+ }
+
+ BLYNK_WRITE(V8){ //set gia tri kich hoat phun suong
+ ps_trigger_val = param.asInt();
+ }
+
+ BLYNK_WRITE(V9){ //set gia tri kich hoat bom
+ bom_trigger_val = param.asInt();
+ }
+
+ BLYNK_WRITE(V10){//set gia tri kich hoat fan
+ fan_trigger_val = param.asInt();
+ }
+
+
+ void setup()
+ {
+ pinMode(led,OUTPUT);
+ pinMode(bom,OUTPUT);
+ pinMode(fan,OUTPUT);
+ pinMode(auto_led,OUTPUT);
+ pinMode(phunsuong,OUTPUT);
+ pinMode(cambiendat,OUTPUT);
+ pinMode(cambienas,OUTPUT);
+ pinMode(chananalog,INPUT);
+
+ digitalWrite(auto_led,HIGH); //reset led
+
+ Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+ timer.setInterval(3000L, myTimer); // update gia tri cam bien sau 1s
+ dht.begin();
+ Serial.begin(9600);
+ }
+
+ void loop()
+ {
+ Blynk.run(); timer.run();
+ }
